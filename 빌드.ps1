@@ -13,6 +13,10 @@ $t = [IO.File]::ReadAllText($proj, [Text.Encoding]::UTF8)
 $t = [regex]::Replace($t, '<Version>[^<]*</Version>', "<Version>$Version</Version>")
 $t = [regex]::Replace($t, '<FileVersion>[^<]*</FileVersion>', "<FileVersion>$Version.0</FileVersion>")
 [IO.File]::WriteAllText($proj, $t, $utf8)
+$man = Join-Path $src 'app.manifest'
+$t = [IO.File]::ReadAllText($man, [Text.Encoding]::UTF8)
+$t = [regex]::Replace($t, '(<assemblyIdentity version=")[^"]*(")', "`${1}$Version.0`${2}")
+[IO.File]::WriteAllText($man, $t, (New-Object Text.UTF8Encoding($false)))
 $prog = Join-Path $src 'Program.cs'
 $t = [IO.File]::ReadAllText($prog, [Text.Encoding]::UTF8)
 $t = [regex]::Replace($t, 'public const string Version = "[^"]*";', "public const string Version = `"$Version`";")

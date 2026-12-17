@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -13,6 +12,8 @@ namespace Dandi
         public string Src, Dst, Prefix = "";
         public bool Sub = true, Move, SkipDup = true;
         public int Layout, Naming;
+        /// Layout 이 '내 규칙대로'일 때 쓰는 폴더 이름 규칙과 현장명
+        public string Rule = FolderRule.DefaultRule, Site = "";
     }
 
     class Item
@@ -31,6 +32,7 @@ namespace Dandi
             "날짜(하루)별   (2026-12-11)",
             "연도 → 날짜(하루)   (2026 \\ 2026-12-11)",
             "종류 → 날짜(하루)   (사진 \\ 2026-12-11)",
+            "내 규칙대로   (아래 ‘폴더 이름 규칙’ 칸 · 예: 현장명_2026-12-18)",
         };
         public static readonly string[] Namings = {
             "날짜_시간   (2026-12-11_143005.jpg)",
@@ -122,7 +124,7 @@ namespace Dandi
             foreach (var it in items)
             {
                 if (it.Skip) continue;
-                string folder = Path.Combine(o.Dst, FolderFor(o.Layout, it));
+                string folder = Path.Combine(o.Dst, FolderFor(o, it));
                 string ext = Path.GetExtension(it.Src).ToLowerInvariant();
                 string day = it.Date.ToString("yyyy-MM-dd");
                 string path;
@@ -154,9 +156,10 @@ namespace Dandi
 
         static bool Exists(string p, HashSet<string> taken) => taken.Contains(p) || File.Exists(p);
         static long SafeLen(string p) { try { return new FileInfo(p).Length; } catch { return -1; } }
+        /// 같은 사진 찾기용 SHA-256
         static string Hash(string p)
         {
-            try { using (var s = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20)) using (var h = SHA1.Create()) return Convert.ToBase64String(h.ComputeHash(s)); }
+            try { return Convert.ToBase64String(FileMover.HashFile(p)); }
             catch { return null; }
         }
         public static string Clean(string s)
@@ -166,11 +169,12 @@ namespace Dandi
             return s.Length > 30 ? s.Substring(0, 30) : s;
         }
 
-        static string FolderFor(int layout, Item it)
+        static string FolderFor(Options o, Item it)
         {
             string y = it.Date.ToString("yyyy"), m = it.Date.ToString("yyyy-MM"), d = it.Date.ToString("yyyy-MM-dd");
-            switch (layout)
+            switch (o.Layout)
             {
+                case FolderRule.LayoutIndex: return FolderRule.Build(o.Rule, o.Site, it.Date, it.Kind);
                 case 1: return Path.Combine(y, m, it.Kind);
                 case 2: return Path.Combine(it.Kind, y, m);
                 case 3: return d;
@@ -204,13 +208,22 @@ namespace Dandi
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(it.Dst));
                         if (File.Exists(it.Dst)) throw new IOException("같은 이름 파일이 이미 있음");
-                        if (o.Move) File.Move(it.Src, it.Dst);
+                        string how = o.Move ? "이동" : "복사";
+                        if (o.Move)
+                        {
+                            // 같은 드라이브 = 그대로 이동, 다른 드라이브 = 복사 → 크기·SHA-256 확인 → 원본 지우기
+                            if (FileMover.Move(it.Src, it.Dst) == FileMover.Result.CopiedKeptSource)
+                            {
+                                how = "복사"; // 원본이 남았으니 되돌리기 때는 복사본만 휴지통으로
+                                errors.Add(Path.GetFileName(it.Src) + " — 새 자리에 복사는 됐지만 원본을 지우지 못해 원본도 그대로 있음");
+                            }
+                        }
                         else
                         {
                             File.Copy(it.Src, it.Dst, false);
                             try { File.SetCreationTime(it.Dst, File.GetCreationTime(it.Src)); } catch { }
                         }
-                        w.WriteLine((o.Move ? "이동" : "복사") + "\t" + it.Src + "\t" + it.Dst);
+                        w.WriteLine(how + "\t" + it.Src + "\t" + it.Dst);
                         w.Flush();
                         done++;
                     }
@@ -245,7 +258,13 @@ namespace Dandi
                     {
                         if (File.Exists(src)) { errors.Add(Path.GetFileName(src) + " — 원래 자리에 같은 이름이 있어 그대로 둠"); continue; }
                         Directory.CreateDirectory(Path.GetDirectoryName(src));
-                        File.Move(now, src);
+                        // 다른 드라이브에서 돌아올 때도 복사 → 확인 → 지우기
+                        if (FileMover.Move(now, src) == FileMover.Result.CopiedKeptSource)
+                        {
+                            errors.Add(Path.GetFileName(src) + " — 원래 자리로 복사는 됐지만 정리된 쪽 파일을 지우지 못해 두 곳에 다 있음");
+                            ok++;
+                            continue;
+                        }
                     }
                     else Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(now, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                     ok++;

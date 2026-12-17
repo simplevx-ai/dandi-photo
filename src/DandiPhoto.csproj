@@ -13,8 +13,9 @@
     <Product>단디 사진정리</Product>
     <Company>단디</Company>
     <Copyright>무료 · 만든이 단디</Copyright>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>
     <DebugType>none</DebugType>
   </PropertyGroup>
